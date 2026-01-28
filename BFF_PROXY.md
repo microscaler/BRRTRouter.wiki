@@ -1,4 +1,4 @@
-# BFF Proxy Analysis: BRRTRouter, OpenAPI, Claims, and RERP BFF
+# BFF Proxy Analysis: BRRTRouter, OpenAPI, Claims, and BFF
 
 **Purpose:** Deep-dive analysis to enable BRRTRouter to support BFF proxy behaviour **out of the box**, so consumers do not have to build authz, CORS, IDAM claims, downstream enrichment, and response proxying themselves. **No code changes**—analysis and recommendations only, for user review before implementation.
 
@@ -436,6 +436,19 @@ Because the BFF OpenAPI spec is **generated** from the downstream service specs,
   - **Minimal Askama:** Generated BFF handlers can be a thin call to a library (e.g. `brrtrouter::bff::proxy(req, route_meta, config)`). The library uses `RouteMeta` + config only; no per-route URL construction in templates.
   - **Single source of truth:** Downstream path is defined once at BFF spec generation and reused for both validation and proxying.
   - **Consistent with existing enrichment:** Same pattern as other spec-driven metadata (e.g. path enrichment for validation).
+
+### 5.2a Kubernetes deployment and service addressing
+
+BRRTRouter is designed for deployment in **Kubernetes**. The BFF spec carries only the logical service key (`x-service`) and downstream path (`x-brrtrouter-downstream-path`); the **service address** (host/port or base URL) is resolved at runtime from config and is deployment-specific.
+
+| Concern | Guidance |
+|--------|----------|
+| **BFF → microservice** | Config maps `x-service` (e.g. `invoice`) to a **K8s Service** base URL, e.g. `http://invoice-service.bff-backend.svc.cluster.local:80`. BFF→microservice traffic stays **cluster-internal**; no ingress in the path. |
+| **K8s Service DNS** | Use `<service>.<namespace>.svc.cluster.local:<port>` (or short form `<service>.<namespace>:<port>` within the cluster). Same `x-service` key in the spec; different base URL per environment (dev: localhost, prod: K8s service). |
+| **Ingress** | The BFF is typically exposed to **clients** via a K8s Ingress (or LoadBalancer). Microservices are **not** usually exposed via ingress to the BFF—internal calls use K8s service URLs. If a microservice is intentionally reached via an ingress host (e.g. shared API gateway), config can set that base URL for the corresponding `x-service`. |
+| **Config shape** | Config (e.g. `config.yaml` under a `bff.downstream_services` section) maps service key → base URL. Story 2.2 defines and documents this; it must support K8s service URLs and optionally ingress/external hosts. |
+
+**Summary:** Same BFF spec and RouteMeta; config supplies the appropriate base URL per environment (localhost, K8s service, or ingress). No change to RouteMeta or spec extensions—only config and documentation for K8s and ingress.
 
 **Other options (for comparison):**
 
